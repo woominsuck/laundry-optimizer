@@ -9,7 +9,9 @@
    ===================================================================== */
 
 /* ---------- 상태 ---------- */
-let clothes  = [];      // 화면에 보이는 옷 목록
+let wardrobe = [];      // 내 옷장 (등록된 옷 — 로그인하면 계정에 저장)
+let clothes  = [];      // 세탁 바구니 (이번에 세탁할 옷) — 충돌 그래프·회차 분할은 이것만 쓴다
+let user     = null;    // 로그인한 사용자 (없으면 null)
 let capacity = 10;      // 세탁기 용량(kg)
 let db       = null;    // Supabase 클라이언트 (연결 실패 시 null)
 
@@ -74,12 +76,16 @@ function connectDB() {
 }
 
 async function dbLoadClothes() {
-  const res = await db.from('clothes').select('*').order('id', { ascending: true });
+  const res = await db.from('clothes').select('*')
+    .eq('user_id', user.id).order('id', { ascending: true });
   if (res.error) throw res.error;
   return res.data;
 }
 
+function useDB() { return !!(db && user); }   // 옷장을 DB 에 저장할 수 있는 상태
+
 async function dbInsertClothes(rows) {
+  rows = rows.map(function (r) { return Object.assign({ user_id: user.id }, r); });
   const res = await db.from('clothes').insert(rows);
   if (res.error) throw res.error;
 }
@@ -90,7 +96,7 @@ async function dbDeleteCloth(id) {
 }
 
 async function dbDeleteAllClothes() {
-  const res = await db.from('clothes').delete().gte('id', 0);
+  const res = await db.from('clothes').delete().eq('user_id', user.id);
   if (res.error) throw res.error;
 }
 
@@ -136,7 +142,7 @@ function render() {
   const tbody = document.querySelector('#clothes-table tbody');
   tbody.innerHTML = '';
 
-  clothes.forEach(function (c, i) {
+  wardrobe.forEach(function (c, i) {
     const w = WASH_BY_CODE[c.wash_code];
     const s = WASH_BY_CODE[c.spin_code];
     const d = WASH_BY_CODE[c.dry_code];
@@ -145,6 +151,7 @@ function render() {
 
     const tr = document.createElement('tr');
     tr.innerHTML =
+      '<td><input type="checkbox" class="pick" data-id="' + c.id + '"></td>' +
       '<td>' + (i + 1) + '</td>' +
       '<td>' + c.item + '</td>' +
       '<td>' + c.material + '</td>' +
@@ -158,20 +165,69 @@ function render() {
     tbody.appendChild(tr);
   });
 
-  const totalKg = clothes.reduce(function (s, c) { return s + c.weight_g; }, 0) / 1000;
+  const totalKg = wardrobe.reduce(function (s, c) { return s + c.weight_g; }, 0) / 1000;
   document.getElementById('count').textContent =
-    clothes.length + '벌 · 합계 ' + totalKg.toFixed(1) + 'kg';
+    wardrobe.length + '벌 · 합계 ' + totalKg.toFixed(1) + 'kg';
+  document.getElementById('check-all').checked = false;
+  renderBasket();
 }
+
+// 세탁 바구니 표
+function renderBasket() {
+  const tbody = document.querySelector('#basket-table tbody');
+  tbody.innerHTML = '';
+  clothes.forEach(function (c, i) {
+    const w = WASH_BY_CODE[c.wash_code];
+    const temp = (w.max_temp_c === null) ? '불가' : w.max_temp_c + '도';
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td>' + (i + 1) + '</td><td>' + c.item + '</td><td>' + c.material + '</td>' +
+      '<td>' + c.color_family + '(' + c.color_depth + ')' + (c.is_new ? ' 새옷' : '') + '</td>' +
+      '<td class="num">' + c.weight_g + 'g</td><td class="num">' + temp + '</td>' +
+      '<td><button type="button" class="del" data-id="' + c.id + '">빼기</button></td>';
+    tbody.appendChild(tr);
+  });
+  const kg = clothes.reduce(function (s, c) { return s + c.weight_g; }, 0) / 1000;
+  document.getElementById('basket-count').textContent = clothes.length + '벌 · 합계 ' + kg.toFixed(1) + 'kg';
+}
+
+// 옷장 → 바구니 (같은 옷이 두 번 담기지 않도록 id 로 걸러낸다)
+function moveToBasket(list) {
+  list.forEach(function (c) {
+    if (!clothes.some(function (b) { return String(b.id) === String(c.id); })) clothes.push(c);
+  });
+  renderBasket();
+}
+
+document.getElementById('move-selected').addEventListener('click', function () {
+  const ids = Array.prototype.map.call(
+    document.querySelectorAll('#clothes-table .pick:checked'),
+    function (el) { return el.getAttribute('data-id'); });
+  if (ids.length === 0) { alert('바구니에 담을 옷을 먼저 체크하세요.'); return; }
+  moveToBasket(wardrobe.filter(function (c) { return ids.indexOf(String(c.id)) !== -1; }));
+});
+document.getElementById('move-all').addEventListener('click', function () { moveToBasket(wardrobe); });
+document.getElementById('basket-clear').addEventListener('click', function () { clothes = []; renderBasket(); });
+document.getElementById('check-all').addEventListener('change', function (e) {
+  document.querySelectorAll('#clothes-table .pick').forEach(function (el) { el.checked = e.target.checked; });
+});
+document.querySelector('#basket-table').addEventListener('click', function (e) {
+  if (!e.target.classList.contains('del')) return;
+  const id = e.target.getAttribute('data-id');
+  clothes = clothes.filter(function (c) { return String(c.id) !== String(id); });
+  renderBasket();
+});
 
 // 삭제 버튼 (목록이 다시 그려져도 동작하도록 표 전체에 한 번만 건다)
 document.querySelector('#clothes-table').addEventListener('click', async function (e) {
   if (!e.target.classList.contains('del')) return;
   const id = e.target.getAttribute('data-id');
-  if (db) {
+  clothes = clothes.filter(function (c) { return String(c.id) !== String(id); });   // 바구니에서도 같이 뺀다
+  if (useDB()) {
     try { await dbDeleteCloth(Number(id)); await reloadClothes(); }
     catch (err) { alert('삭제 실패: ' + err.message); }
   } else {
-    clothes = clothes.filter(function (c) { return String(c.id) !== String(id); });
+    wardrobe = wardrobe.filter(function (c) { return String(c.id) !== String(id); });
     render();
   }
 });
@@ -199,12 +255,12 @@ document.getElementById('clothes-form').addEventListener('submit', async functio
   e.preventDefault();
   const c = formToCloth();
 
-  if (db) {
+  if (useDB()) {
     try { await dbInsertClothes([c]); await reloadClothes(); }
     catch (err) { alert('저장 실패: ' + err.message); return; }
   } else {
-    c.id = 'L' + (clothes.length + 1);
-    clothes.push(c);
+    c.id = 'L' + Date.now();
+    wardrobe.push(c);
     render();
   }
 
@@ -213,30 +269,33 @@ document.getElementById('clothes-form').addEventListener('submit', async functio
 });
 
 document.getElementById('seed-sample').addEventListener('click', async function () {
-  if (db) {
+  if (useDB()) {
     try {
       await dbInsertClothes(CLOTHES_SAMPLE.map(toRow));
       await reloadClothes();
     } catch (err) { alert('표본 넣기 실패: ' + err.message); }
   } else {
-    clothes = CLOTHES_SAMPLE.slice();
+    wardrobe = CLOTHES_SAMPLE.slice();
     render();
   }
 });
 
 document.getElementById('clear-all').addEventListener('click', async function () {
   if (!confirm('등록된 옷을 전부 지웁니다. 계속할까요?')) return;
-  if (db) {
+  clothes = [];
+  if (useDB()) {
     try { await dbDeleteAllClothes(); await reloadClothes(); }
     catch (err) { alert('삭제 실패: ' + err.message); }
   } else {
-    clothes = [];
+    wardrobe = [];
     render();
   }
 });
 
 async function reloadClothes() {
-  clothes = await dbLoadClothes();
+  wardrobe = await dbLoadClothes();
+  // 옷장에서 사라진 옷은 바구니에서도 뺀다
+  clothes = clothes.filter(function (b) { return wardrobe.some(function (w) { return String(w.id) === String(b.id); }); });
   render();
 }
 
@@ -452,7 +511,7 @@ function minLabel(m) {
 }
 
 document.getElementById('run-pack').addEventListener('click', async function () {
-  if (clothes.length === 0) { alert('등록된 옷이 없습니다. "표본 42벌 넣기" 를 먼저 눌러보세요.'); return; }
+  if (clothes.length === 0) { alert('세탁 바구니가 비었습니다. 옷장에서 옷을 골라 "세탁 바구니"로 옮기세요.'); return; }
   capacity = Number(capEl.value);
 
   const washable = clothes.filter(function (c) { return c.wash_code !== 'NO_WASH'; });
@@ -645,37 +704,151 @@ async function refreshHistory() {
 
 
 /* =====================================================================
+   12-2. 모르겠을 때 고르는 예시 (피드백 2)
+   색 계열·진하기는 견본 색을 눌러 고르고, 소재는 촉감·용도 설명으로 고른다.
+   고르면 위쪽 선택 칸의 값이 같이 바뀐다.
+   ===================================================================== */
+const COLOR_EXAMPLES = [
+  { v: '흰',     hex: '#ffffff', ex: '흰 셔츠·수건' },
+  { v: '검정',   hex: '#1a1a1a', ex: '검은 바지' },
+  { v: '빨강',   hex: '#d62828', ex: '빨간 티' },
+  { v: '파랑',   hex: '#2a6fdb', ex: '청바지·파란 셔츠' },
+  { v: '남색',   hex: '#1b2a5a', ex: '교복·바람막이' },
+  { v: '회색',   hex: '#9a9a9a', ex: '후드·맨투맨' },
+  { v: '베이지', hex: '#e0cfae', ex: '면바지·에코백' }
+];
+const DEPTH_EXAMPLES = [
+  { v: '연함', hex: '#efe9dc', ex: '연함 — 흰색·파스텔처럼 밝은 색' },
+  { v: '중간', hex: '#9bb0c9', ex: '중간 — 회색·하늘색 정도' },
+  { v: '진함', hex: '#233044', ex: '진함 — 검정·남색·진한 빨강' }
+];
+const MATERIAL_GUIDE = [
+  { v: '면',   t: '면 (코튼)', d: '라벨에 Cotton/면 100%. 티셔츠·수건·청바지처럼 흔하고 물을 잘 먹는 옷' },
+  { v: '울',   t: '울 (양모)', d: '스웨터·니트·가디건. 따뜻하고 보풀이 있으며 물세탁 시 줄어들 수 있음' },
+  { v: '합성', t: '합성 (폴리·나일론)', d: '운동복·바람막이. 매끈하고 가벼우며 빨리 마름' },
+  { v: '혼방', t: '혼방', d: '라벨에 두 가지 이상 섞여 있거나(면+폴리) 확실히 모를 때 고르기 쉬운 선택' }
+];
+
+function pickExample(selectId, value, groupEl, btn) {
+  document.getElementById(selectId).value = value;
+  groupEl.querySelectorAll('.on').forEach(function (el) { el.classList.remove('on'); });
+  btn.classList.add('on');
+}
+
+(function buildHelpers() {
+  const cBox = document.getElementById('color-swatches');
+  const dBox = document.getElementById('depth-swatches');
+  const mBox = document.getElementById('material-guide');
+
+  COLOR_EXAMPLES.forEach(function (c) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'swatch';
+    b.innerHTML = '<i style="background:' + c.hex + '"></i>' + c.v + ' <small>(' + c.ex + ')</small>';
+    b.addEventListener('click', function () { pickExample('color-family', c.v, cBox, b); });
+    cBox.appendChild(b);
+  });
+  DEPTH_EXAMPLES.forEach(function (d) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'swatch';
+    b.innerHTML = '<i style="background:' + d.hex + '"></i>' + d.ex;
+    b.addEventListener('click', function () { pickExample('color-depth', d.v, dBox, b); });
+    dBox.appendChild(b);
+  });
+  MATERIAL_GUIDE.forEach(function (m) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.innerHTML = '<b>' + m.t + '</b>' + m.d;
+    b.addEventListener('click', function () { pickExample('material', m.v, mBox, b); });
+    mBox.appendChild(b);
+  });
+})();
+
+
+/* =====================================================================
+   12-3. 로그인 (피드백 1) — Supabase Auth 이메일/비밀번호
+   로그인하면 옷장이 user_id 별로 저장·조회된다 (RLS 정책은 supabase_migration.sql)
+   ===================================================================== */
+function showAuth() {
+  document.getElementById('auth-user').textContent = user ? ('로그인: ' + user.email) : '로그인하지 않음 (옷장이 이 브라우저에만 임시 저장됨)';
+  document.getElementById('btn-login').hidden  = !!user;
+  document.getElementById('btn-signup').hidden = !!user;
+  document.getElementById('btn-logout').hidden = !user;
+  document.getElementById('auth-email').hidden = !!user;
+  document.getElementById('auth-pw').hidden    = !!user;
+}
+
+async function afterAuthChange() {
+  clothes = [];                      // 계정이 바뀌면 바구니는 비운다
+  if (useDB()) {
+    try {
+      await reloadClothes();
+      setStatus('로그인됨 — 내 옷장 ' + wardrobe.length + '벌을 불러왔습니다', 'ok');
+    } catch (err) { setStatus('옷장 불러오기 실패: ' + err.message, 'warn'); }
+  } else {
+    wardrobe = [];
+    render();
+    if (db) setStatus('데이터베이스 연결됨 — 로그인하면 옷장이 계정에 저장됩니다', 'ok');
+  }
+  showAuth();
+}
+
+document.getElementById('btn-signup').addEventListener('click', async function () {
+  if (!db) { alert('데이터베이스에 연결되지 않았습니다.'); return; }
+  const email = document.getElementById('auth-email').value.trim();
+  const pw = document.getElementById('auth-pw').value;
+  const res = await db.auth.signUp({ email: email, password: pw });
+  if (res.error) { alert('회원가입 실패: ' + res.error.message); return; }
+  if (!res.data.session) alert('가입 확인 메일을 보냈습니다. 메일의 링크를 누른 뒤 로그인하세요.');
+});
+
+document.getElementById('btn-login').addEventListener('click', async function () {
+  if (!db) { alert('데이터베이스에 연결되지 않았습니다.'); return; }
+  const email = document.getElementById('auth-email').value.trim();
+  const pw = document.getElementById('auth-pw').value;
+  const res = await db.auth.signInWithPassword({ email: email, password: pw });
+  if (res.error) { alert('로그인 실패: ' + res.error.message); return; }
+  user = res.data.user;
+  await afterAuthChange();
+});
+
+document.getElementById('btn-logout').addEventListener('click', async function () {
+  await db.auth.signOut();
+  user = null;
+  await afterAuthChange();
+});
+
+
+/* =====================================================================
    13. 시작
    ===================================================================== */
 (async function init() {
   showSymbolInfo();
+  renderBasket();
 
   db = connectDB();
 
   if (!db) {
     setStatus('데이터베이스에 연결되지 않아 이 브라우저에서만 동작합니다 (새로고침하면 사라짐)', 'warn');
-    clothes = CLOTHES_SAMPLE.slice();
+    wardrobe = CLOTHES_SAMPLE.slice();
     render();
+    showAuth();
     return;
   }
 
   try {
-    clothes = await dbLoadClothes();
     const cap = await dbLoadCapacity();
     if (cap !== null) { capacity = cap; capEl.value = cap; }
-    render();
     await refreshHistory();
 
-    if (clothes.length === 0) {
-      setStatus('데이터베이스 연결됨 — 저장된 옷이 없습니다. "표본 42벌 넣기" 를 눌러보세요.', 'ok');
-    } else {
-      setStatus('데이터베이스 연결됨 — 저장된 옷 ' + clothes.length + '벌을 불러왔습니다', 'ok');
-    }
+    const ses = await db.auth.getSession();          // 새로고침해도 로그인 유지
+    user = (ses.data && ses.data.session) ? ses.data.session.user : null;
+    await afterAuthChange();
   } catch (err) {
     console.error(err);
     setStatus('데이터베이스 오류: ' + err.message + ' — 표본 데이터로 대신 표시합니다', 'warn');
     db = null;
-    clothes = CLOTHES_SAMPLE.slice();
+    wardrobe = CLOTHES_SAMPLE.slice();
     render();
+    showAuth();
   }
 })();

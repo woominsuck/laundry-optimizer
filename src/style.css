@@ -351,3 +351,30 @@ i.sw.opt,  .hist-bar.opt  { background: #0891B2; }
   color: #8a9794;
   text-align: right;
 }
+
+/* ---------- 로그인 바 ---------- */
+.auth-bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:12px; font-size:13px; }
+.auth-bar span { color:#9fc4c6; margin-right:6px; }
+.auth-bar input { width:170px; padding:5px 8px; font-size:13px; }
+.auth-bar button.ghost { padding:5px 12px; }
+.auth-bar [hidden] { display:none; }
+
+/* ---------- 모를 때 고르는 예시 ---------- */
+.helper { margin-top:14px; padding:12px 14px; background:#f7faf9; border:1px solid #e1e9e7; border-radius:8px; font-size:13px; }
+.helper .hint { margin:8px 0 6px; }
+.swatches { display:flex; flex-wrap:wrap; gap:8px; }
+.swatch {
+  display:flex; align-items:center; gap:6px; background:#fff; color:#17252a;
+  border:2px solid #dde4e3; border-radius:20px; padding:3px 12px 3px 4px;
+  font-weight:normal; font-size:13px;
+}
+.swatch:hover { background:#f4f6f6; }
+.swatch.on { border-color:#0b3d42; }
+.swatch i { width:22px; height:22px; border-radius:50%; border:1px solid #b9c4c2; display:inline-block; }
+.guide-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:8px; }
+.guide-list button {
+  background:#fff; color:#17252a; border:2px solid #dde4e3; font-weight:normal;
+  text-align:left; padding:7px 10px; font-size:12px; line-height:1.5; border-radius:8px;
+}
+.guide-list button.on { border-color:#0b3d42; }
+.guide-list button b { display:block; font-size:13px; }

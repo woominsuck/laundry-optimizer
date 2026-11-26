@@ -12,6 +12,14 @@
   <h1>세탁물 분류 · 세탁 순서 최적화</h1>
   <p class="sub">옷 등록 → 충돌 그래프 → 회차 분할 → 세탁 순서 → 이력 비교</p>
   <p id="db-status" class="db-status">데이터베이스 연결 확인 중…</p>
+  <div id="auth-bar" class="auth-bar">
+    <span id="auth-user">로그인하지 않음</span>
+    <input type="email" id="auth-email" placeholder="이메일">
+    <input type="password" id="auth-pw" placeholder="비밀번호(6자 이상)">
+    <button type="button" id="btn-login" class="ghost">로그인</button>
+    <button type="button" id="btn-signup" class="ghost">회원가입</button>
+    <button type="button" id="btn-logout" class="ghost" hidden>로그아웃</button>
+  </div>
 </header>
 
 <main>
@@ -63,26 +71,56 @@
         </label>
       </div>
 
+      <div class="helper">
+        <b>잘 모르겠다면 눌러서 고르세요</b>
+        <p class="hint">색 계열 (눌러서 선택)</p>
+        <div id="color-swatches" class="swatches"></div>
+        <p class="hint">진하기 — 같은 색이라도 어디에 가까운지 고르세요</p>
+        <div id="depth-swatches" class="swatches"></div>
+        <p class="hint">소재 — 라벨을 못 찾겠다면 설명이 가장 가까운 것을 고르세요</p>
+        <div id="material-guide" class="guide-list"></div>
+      </div>
+
       <p id="symbol-info" class="info"></p>
 
       <button type="submit">저장하기</button>
     </form>
   </section>
 
-  <!-- ============ 등록 목록 ============ -->
+  <!-- ============ 내 옷장 (등록된 옷) ============ -->
   <section class="card">
-    <h2>등록된 옷 <span id="count" class="count"></span></h2>
+    <h2>내 옷장 (등록된 옷) <span id="count" class="count"></span></h2>
+    <p class="hint">로그인하면 내 계정에 저장됩니다. 세탁할 옷만 골라 "세탁 바구니"로 옮기세요.</p>
     <div class="btn-row">
+      <button type="button" id="move-selected" class="ghost">선택한 옷 → 세탁 바구니</button>
+      <button type="button" id="move-all" class="ghost">전부 → 세탁 바구니</button>
       <button type="button" id="seed-sample" class="ghost">표본 42벌 넣기</button>
-      <button type="button" id="clear-all" class="ghost danger">전체 비우기</button>
+      <button type="button" id="clear-all" class="ghost danger">옷장 전체 비우기</button>
     </div>
     <div class="table-wrap">
       <table id="clothes-table">
         <thead>
           <tr>
-            <th>#</th><th>품목</th><th>소재</th><th>색</th><th>무게</th>
+            <th><input type="checkbox" id="check-all"></th><th>#</th><th>품목</th><th>소재</th><th>색</th><th>무게</th>
             <th>오염도</th><th>최고온도</th><th>탈수</th><th>건조</th><th></th>
           </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 세탁 바구니 (이번에 세탁할 옷) ============ -->
+  <section class="card">
+    <h2>세탁 바구니 (이번에 세탁할 옷) <span id="basket-count" class="count"></span></h2>
+    <p class="hint">아래 충돌 그래프·회차 분할은 이 바구니에 담긴 옷만 계산합니다. 바구니는 저장되지 않으며 옷장 원본은 그대로 남습니다.</p>
+    <div class="btn-row">
+      <button type="button" id="basket-clear" class="ghost danger">바구니 비우기</button>
+    </div>
+    <div class="table-wrap">
+      <table id="basket-table">
+        <thead>
+          <tr><th>#</th><th>품목</th><th>소재</th><th>색</th><th>무게</th><th>최고온도</th><th></th></tr>
         </thead>
         <tbody></tbody>
       </table>
